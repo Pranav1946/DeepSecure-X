@@ -35,6 +35,10 @@ class UserLogin(BaseModel):
         return v.strip()
 
 
+class GoogleLogin(BaseModel):
+    id_token: str = Field(min_length=1)
+
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
@@ -52,4 +56,4 @@ class ResetPasswordRequest(BaseModel):
         cleaned = v.strip()
         if not cleaned:
             raise ValueError("Reset token cannot be empty")
-        return cleaned
+        return cleaned

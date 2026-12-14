@@ -17,6 +17,7 @@ import ResetPassword from "./pages/ResetPassword";
 import Dashboard from "./pages/Dashboard";
 import Scanner from "./pages/Scanner";
 import Analytics from "./pages/Analytics";
+import ScanHistory from "./pages/ScanHistory";
 import ScanDetails from "./pages/ScanDetails";
 
 // Protected Route wrapper component
@@ -64,6 +65,7 @@ function App() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/scanner" element={<Scanner />} />
             <Route path="/analytics" element={<Analytics />} />
+            <Route path="/history" element={<ScanHistory />} />
             <Route path="/scans/:scanId" element={<ScanDetails />} />
           </Route>
         </Route>

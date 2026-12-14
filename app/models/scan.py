@@ -35,6 +35,10 @@ class Scan(Base):
         default=0
     )
 
+    security_score = Column(Integer)
+
+    risk_level = Column(String(20))
+
     results = Column(
         Text,
         nullable=False
@@ -43,4 +47,10 @@ class Scan(Base):
     user = relationship(
         "User",
         back_populates="scans"
+    )
+
+    vulnerabilities = relationship(
+        "Vulnerability",
+        back_populates="scan",
+        cascade="all, delete-orphan"
     )

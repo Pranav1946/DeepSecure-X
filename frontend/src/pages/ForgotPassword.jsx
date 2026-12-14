@@ -36,7 +36,6 @@ function ForgotPassword() {
         setResetToken(response.data.reset_token);
       }
     } catch (err) {
-      console.error("Forgot password error:", err);
       setError(
         err.response?.data?.detail ||
           "Unable to process the password reset request."

@@ -18,6 +18,18 @@ const getStoredToken = () =>
   localStorage.getItem("access_token") ||
   sessionStorage.getItem("access_token");
 
+export const storeAccessToken = (token, rememberMe) => {
+  if (rememberMe) {
+    localStorage.setItem("access_token", token);
+    localStorage.setItem("remember_me", "true");
+    sessionStorage.removeItem("access_token");
+  } else {
+    sessionStorage.setItem("access_token", token);
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("remember_me");
+  }
+};
+
 api.interceptors.request.use((config) => {
   const token = getStoredToken();
 

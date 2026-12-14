@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { BarChart3, LayoutDashboard, LogOut, Menu, ScanSearch, X } from "lucide-react";
+import { BarChart3, History as HistoryIcon, LayoutDashboard, LogOut, Menu, ScanSearch, X } from "lucide-react";
 import api from "../services/api";
 
 const NAV_ITEMS = [
@@ -18,6 +18,11 @@ const NAV_ITEMS = [
     to: "/analytics",
     label: "Analytics",
     icon: BarChart3,
+  },
+  {
+    to: "/history",
+    label: "Scan History",
+    icon: HistoryIcon,
   },
 ];
 

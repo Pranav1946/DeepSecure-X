@@ -53,7 +53,6 @@ function ResetPassword() {
         navigate("/login");
       }, 1500);
     } catch (err) {
-      console.error("Reset password error:", err);
       setError(
         err.response?.data?.detail ||
           "Unable to reset password. Please check your reset token and try again."

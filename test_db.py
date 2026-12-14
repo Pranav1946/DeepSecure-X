@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.core.database import AsyncSessionLocal
 from app.models.user import User
 from app.models.scan import Scan
+from app.models.vulnerability import Vulnerability
 
 
 async def check():

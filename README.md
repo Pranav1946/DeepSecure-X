@@ -16,6 +16,29 @@ It automatically detects the submitted programming language, scans the code with
 
 \---
 
+## Production Deployment
+
+### Render backend
+
+Use `render.yaml` or create a Python web service from the repository root.
+
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips=*`
+- Health check: `/health`
+
+Set `ENVIRONMENT=production`, `DATABASE_URL` to the Neon PostgreSQL `postgresql://...` or
+`postgresql+asyncpg://...` URL, `SECRET_KEY`, `CORS_ORIGINS`, `GOOGLE_CLIENT_ID`,
+and `OPENAI_API_KEY` in the Render dashboard or blueprint.
+
+### Vercel frontend
+
+Create a Vercel project with `frontend` as the root directory. Set:
+
+- `VITE_API_URL=https://your-render-backend.onrender.com`
+- `VITE_GOOGLE_CLIENT_ID=your-google-web-client-id.apps.googleusercontent.com`
+
+The included `frontend/vercel.json` provides the SPA fallback route.
+
 
 
 \## 🚀 Key Features
@@ -669,10 +692,16 @@ DATABASE\_URL=sqlite+aiosqlite:///./deepsecure.db
 SECRET\_KEY=your\_secret\_key
 
 OPENAI\_API\_KEY=your\_openai\_api\_key
+GOOGLE\_CLIENT\_ID=your-google-web-client-id.apps.googleusercontent.com
 
 ```
 
 
+
+For the frontend, add the same Google web client ID to `frontend/.env` as
+`VITE_GOOGLE_CLIENT_ID`. In Google Cloud Console, add the frontend origin
+(for example, `http://localhost:5173`) to the OAuth client's authorized
+JavaScript origins.
 
 > Never commit the real `.env` file or API keys to GitHub.
 

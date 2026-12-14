@@ -171,7 +171,7 @@ function ScanDetails() {
           </span>
 
           <h1>
-            Scan #{scan.scan_number ?? scan.scan_id}
+            Scan #{scan.scan_id}
           </h1>
 
           <p>

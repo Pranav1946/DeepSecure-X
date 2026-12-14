@@ -1,13 +1,15 @@
 aiosqlite==0.22.1
-asyncpg>=0.29.0; sys_platform != "win32"
+asyncpg>=0.29.0
 bcrypt==5.0.0
 email-validator>=2.1.0
 fastapi==0.141.1
+google-auth==2.40.3
 httpx==0.28.1
 openai==3.3.1
 pytest==9.1.1
 python-dotenv==1.2.2
 python-jose==3.5.0
 python-multipart==0.0.32
+requests>=2.32.0
 SQLAlchemy==2.0.52
-uvicorn==0.52.3
+uvicorn==0.52.3

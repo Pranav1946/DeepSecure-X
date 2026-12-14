@@ -11,13 +11,14 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_developer_or_admin
 from app.models.scan import Scan
 from app.models.user import User
+from app.models.vulnerability import Vulnerability
 from app.scanner import (
     EXTENSION_TO_LANGUAGE,
     SUPPORTED_LANGUAGES,
@@ -107,6 +108,8 @@ async def execute_and_persist_scan(
         code=code,
         status=scan_status,
         vulnerabilities_found=len(findings),
+        security_score=risk["security_score"],
+        risk_level=risk["risk_level"],
         results=json.dumps({
             "security_score": risk["security_score"],
             "risk_level": risk["risk_level"],
@@ -118,6 +121,30 @@ async def execute_and_persist_scan(
     db.add(scan)
     await db.commit()
     await db.refresh(scan)
+
+    db.add_all(
+        [
+            Vulnerability(
+                scan_id=scan.id,
+                rule_id=finding.get("rule_id"),
+                name=finding.get("name"),
+                type=(
+                    finding.get("type")
+                    or finding.get("rule_id")
+                    or finding.get("name")
+                ),
+                severity=finding.get("severity"),
+                description=finding.get("description"),
+                evidence=finding.get("evidence"),
+                recommendation=finding.get("recommendation"),
+                line=finding.get("line"),
+                code=finding.get("code"),
+            )
+            for finding in findings
+            if isinstance(finding, dict)
+        ]
+    )
+    await db.commit()
 
     response_data = {
         "scan_id": scan.id,
@@ -450,6 +477,219 @@ async def scan_css_file(
 # ==============================================================================
 # Dashboard, Analytics & History Endpoints
 # ==============================================================================
+@router.get("/database-view")
+async def get_database_view(
+    current_user: User = Depends(require_developer_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    # ======================================================================
+    # Developer/Admin Database Intelligence View
+    # ======================================================================
+
+    # ----------------------------------------------------------------------
+    # 1. USERS
+    # ----------------------------------------------------------------------
+    users_result = await db.execute(
+        text("""
+            SELECT
+                id,
+                username,
+                email,
+                role,
+                is_active
+            FROM users
+            ORDER BY id ASC
+        """)
+    )
+
+    users = [
+        {
+            "user_id": row["id"],
+            "username": row["username"],
+            "email": row["email"],
+            "role": row["role"],
+            "is_active": bool(row["is_active"]),
+        }
+        for row in users_result.mappings().all()
+    ]
+
+    # ----------------------------------------------------------------------
+    # 2. SCANS
+    # ----------------------------------------------------------------------
+    scans_result = await db.execute(
+        text("""
+            SELECT
+                s.id AS scan_id,
+                s.user_id,
+                u.username,
+                u.email,
+                s.language,
+                s.status,
+                s.vulnerabilities_found,
+                s.results
+            FROM scans s
+            JOIN users u ON u.id = s.user_id
+            ORDER BY s.id DESC
+        """)
+    )
+
+    scans = []
+
+    for row in scans_result.mappings().all():
+        results = {}
+
+        try:
+            if row["results"]:
+                parsed_results = json.loads(row["results"])
+
+                if isinstance(parsed_results, dict):
+                    results = parsed_results
+
+                elif isinstance(parsed_results, list):
+                    # Support old database format
+                    results = {
+                        "security_score": 0,
+                        "risk_level": "UNKNOWN",
+                    }
+
+        except (json.JSONDecodeError, TypeError):
+            results = {}
+
+        scans.append({
+            "scan_id": row["scan_id"],
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "email": row["email"],
+            "language": row["language"],
+            "status": row["status"],
+            "vulnerabilities_found": row["vulnerabilities_found"],
+            "security_score": results.get("security_score", 0),
+            "risk_level": results.get("risk_level", "UNKNOWN"),
+        })
+
+    # ----------------------------------------------------------------------
+    # 3. VULNERABILITIES
+    # ----------------------------------------------------------------------
+    vulnerabilities_result = await db.execute(
+        text("""
+            SELECT
+                v.id AS vulnerability_id,
+                v.scan_id,
+                s.user_id,
+                u.username,
+                u.email,
+                s.language,
+                v.rule_id,
+                v.name,
+                v.type,
+                v.severity,
+                v.description,
+                v.evidence,
+                v.recommendation,
+                v.line,
+                v.code
+            FROM vulnerabilities v
+            JOIN scans s ON s.id = v.scan_id
+            JOIN users u ON u.id = s.user_id
+            ORDER BY v.id DESC
+        """)
+    )
+
+    vulnerabilities = [
+        dict(row)
+        for row in vulnerabilities_result.mappings().all()
+    ]
+
+    # ----------------------------------------------------------------------
+    # 4. GLOBAL SEVERITY COUNTS
+    # ----------------------------------------------------------------------
+    severity_result = await db.execute(
+        text("""
+            SELECT
+                UPPER(COALESCE(severity, 'UNKNOWN')) AS severity,
+                COUNT(*) AS total
+            FROM vulnerabilities
+            GROUP BY UPPER(COALESCE(severity, 'UNKNOWN'))
+        """)
+    )
+
+    severity_counts = {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+    }
+
+    for row in severity_result.mappings().all():
+        severity = row["severity"]
+
+        if severity in severity_counts:
+            severity_counts[severity] = row["total"]
+
+    # ----------------------------------------------------------------------
+    # 5. GLOBAL SUMMARY
+    # ----------------------------------------------------------------------
+    total_users = len(users)
+    total_scans = len(scans)
+    total_vulnerabilities = len(vulnerabilities)
+
+    active_users = sum(
+        1 for user in users
+        if user["is_active"]
+    )
+
+    developer_count = sum(
+        1 for user in users
+        if user["role"] == "developer"
+    )
+
+    admin_count = sum(
+        1 for user in users
+        if user["role"] == "admin"
+    )
+
+    normal_user_count = sum(
+        1 for user in users
+        if user["role"] == "user"
+    )
+
+    # ----------------------------------------------------------------------
+    # 6. RESPONSE
+    # ----------------------------------------------------------------------
+    return {
+        "access": {
+            "user_id": current_user.id,
+            "username": current_user.username,
+            "role": current_user.role,
+            "scope": "developer_admin_database_intelligence",
+        },
+
+        "summary": {
+            "total_users": total_users,
+            "active_users": active_users,
+            "total_scans": total_scans,
+            "total_vulnerabilities": total_vulnerabilities,
+
+            "roles": {
+                "user": normal_user_count,
+                "developer": developer_count,
+                "admin": admin_count,
+            },
+
+            "severity": {
+                "CRITICAL": severity_counts["CRITICAL"],
+                "HIGH": severity_counts["HIGH"],
+                "MEDIUM": severity_counts["MEDIUM"],
+                "LOW": severity_counts["LOW"],
+            },
+        },
+
+        "users": users,
+        "scans": scans,
+        "vulnerabilities": vulnerabilities,
+    }
+
+
 @router.get("/dashboard")
 async def get_dashboard_summary(
     current_user: User = Depends(get_current_user),

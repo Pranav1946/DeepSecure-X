@@ -1,15 +1,20 @@
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.core.database import Base, get_db
-from app.core.security import create_password_reset_token
+from app.core.security import create_password_reset_token, verify_password
+from app.core.login_protection import login_rate_limiter
+from app.models.login_security import LoginSecurityState
+from app.models.user import User
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_deepsecure.db"
 
@@ -48,6 +53,7 @@ async def setup_database():
 
 @pytest.fixture
 async def client():
+    login_rate_limiter.clear()
     transport = ASGITransport(app=app)
     async with AsyncClient(
         transport=transport,
@@ -114,6 +120,60 @@ async def test_register(client):
 
 
 @pytest.mark.anyio
+async def test_passwords_are_hashed_and_redacted(client, caplog):
+    username = f"hashuser_{uuid.uuid4().hex[:8]}"
+    email = f"{username}@example.com"
+    old_password = "OldSecurePassword123!"
+    new_password = "NewSecurePassword456!"
+
+    register_response = await client.post(
+        "/auth/register",
+        json={"username": username, "email": email, "password": old_password},
+    )
+    assert register_response.status_code == 201
+    assert old_password not in register_response.text
+
+    async with TestSessionLocal() as session:
+        user = (
+            await session.execute(select(User).where(User.username == username))
+        ).scalar_one()
+        stored_hash = user.password_hash
+        assert stored_hash != old_password
+        assert stored_hash.startswith(("$2a$", "$2b$", "$2y$"))
+        assert verify_password(old_password, stored_hash)
+
+    login_response = await client.post(
+        "/auth/login",
+        json={"username": username, "password": old_password},
+    )
+    assert login_response.status_code == 200
+    assert old_password not in login_response.text
+    assert stored_hash not in login_response.text
+
+    reset_token = (
+        await client.post("/auth/forgot-password", json={"email": email})
+    ).json()["reset_token"]
+    reset_response = await client.post(
+        "/auth/reset-password",
+        json={"token": reset_token, "new_password": new_password},
+    )
+    assert reset_response.status_code == 200
+    assert new_password not in reset_response.text
+
+    async with TestSessionLocal() as session:
+        user = (
+            await session.execute(select(User).where(User.username == username))
+        ).scalar_one()
+        assert user.password_hash != stored_hash
+        assert user.password_hash != new_password
+        assert verify_password(new_password, user.password_hash)
+
+    assert old_password not in caplog.text
+    assert new_password not in caplog.text
+    assert user.password_hash not in caplog.text
+
+
+@pytest.mark.anyio
 async def test_login_and_me(client):
     username = f"loginuser_{uuid.uuid4().hex[:8]}"
     password = "TestPassword123!"
@@ -156,6 +216,78 @@ async def test_login_and_me(client):
         json={"username": username, "password": "WrongPassword!"}
     )
     assert bad_login.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_login_lockout_and_reset(client):
+    username = f"lockout_{uuid.uuid4().hex[:8]}"
+    password = "TestPassword123!"
+    await client.post(
+        "/auth/register",
+        json={"username": username, "email": f"{username}@example.com", "password": password}
+    )
+
+    with patch("app.api.auth.failure_delay", return_value=0):
+        for _ in range(5):
+            response = await client.post(
+                "/auth/login",
+                json={"username": username, "password": "WrongPassword!"}
+            )
+            assert response.status_code == 401
+
+    locked_response = await client.post(
+        "/auth/login",
+        json={"username": username, "password": password}
+    )
+    assert locked_response.status_code == 401
+    assert locked_response.headers.get("retry-after")
+    assert locked_response.json()["detail"] == "Invalid username or password"
+
+    async with TestSessionLocal() as session:
+        user = (
+            await session.execute(select(User).where(User.username == username))
+        ).scalar_one()
+        state = (
+            await session.execute(
+                select(LoginSecurityState).where(LoginSecurityState.user_id == user.id)
+            )
+        ).scalar_one()
+        assert state.failed_attempts == 5
+        state.locked_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await session.commit()
+
+    successful_login = await client.post(
+        "/auth/login",
+        json={"username": username, "password": password}
+    )
+    assert successful_login.status_code == 200
+
+    async with TestSessionLocal() as session:
+        state = (
+            await session.execute(
+                select(LoginSecurityState).where(LoginSecurityState.user_id == user.id)
+            )
+        ).scalar_one()
+        assert state.failed_attempts == 0
+        assert state.locked_until is None
+
+
+@pytest.mark.anyio
+async def test_login_ip_rate_limit(client):
+    for _ in range(10):
+        response = await client.post(
+            "/auth/login",
+            json={"username": "unknown-user", "password": "WrongPassword!"}
+        )
+        assert response.status_code == 401
+
+    limited_response = await client.post(
+        "/auth/login",
+        json={"username": "unknown-user", "password": "WrongPassword!"}
+    )
+    assert limited_response.status_code == 429
+    assert limited_response.json()["detail"] == "Too many login attempts. Please try again later."
+    assert int(limited_response.headers["retry-after"]) >= 1
 
 
 @pytest.mark.anyio
@@ -425,6 +557,15 @@ async def test_dashboard_analytics_history_details_delete(client):
     )
     assert scan_resp.status_code == 200
     scan_id = scan_resp.json()["scan_id"]
+
+    # Database Intelligence View
+    # Normal users must not have access.
+    database_view_resp = await client.get(
+        "/scanner/database-view",
+        headers=headers,
+    )
+    assert database_view_resp.status_code == 403
+    assert "developer or admin" in database_view_resp.json()["detail"].lower()
 
     # Dashboard
     dash_resp = await client.get("/scanner/dashboard", headers=headers)

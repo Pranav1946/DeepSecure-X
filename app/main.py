@@ -28,6 +28,10 @@ logger = logging.getLogger("deepsecure")
 def parse_cors_origins() -> list[str]:
     raw_origins = os.getenv("CORS_ORIGINS", "")
     if not raw_origins:
+        if os.getenv("ENVIRONMENT", "development").lower() == "production":
+            raise RuntimeError(
+                "Production configuration error: CORS_ORIGINS must contain the deployed frontend URL."
+            )
         return [
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -35,7 +39,13 @@ def parse_cors_origins() -> list[str]:
             "http://127.0.0.1:3000",
         ]
     origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
-    return origins if origins else ["*"]
+    if "*" in origins:
+        if os.getenv("ENVIRONMENT", "development").lower() == "production":
+            raise RuntimeError(
+                "Production configuration error: CORS_ORIGINS must not use wildcard origins."
+            )
+        return ["*"]
+    return origins
 
 
 @asynccontextmanager

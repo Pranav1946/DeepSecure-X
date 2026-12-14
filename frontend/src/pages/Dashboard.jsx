@@ -631,7 +631,7 @@ function Dashboard() {
                     .reverse()
                     .map((item, index) => (
                       <span key={index}>
-                        #{item.scan_number || item.scan_id || index + 1}
+                        #{item.scan_id || index + 1}
                       </span>
                     ))
                 : ["—", "—", "—", "—", "—"].map(
@@ -655,7 +655,7 @@ function Dashboard() {
 
               <button
                 className="panel-action"
-                onClick={() => navigate("/scanner")}
+                onClick={() => navigate("/history")}
               >
                 View all →
               </button>
@@ -725,147 +725,6 @@ function Dashboard() {
             </div>
 
           </div>
-
-        </section>
-
-        {/* RECENT SCANS */}
-
-        <section className="dash-panel scans-panel">
-
-          <div className="panel-header">
-
-            <div>
-              <span className="panel-kicker">
-                SCAN HISTORY
-              </span>
-              <h2>Recent Security Scans</h2>
-              <p>
-                Latest source code security analysis results.
-              </p>
-            </div>
-
-            <button
-              className="panel-action"
-              onClick={() => navigate("/scanner")}
-            >
-              Open Scanner →
-            </button>
-
-          </div>
-
-          {!history.length ? (
-            <div className="empty-scans">
-              <div>⌁</div>
-              <h3>No security scans yet</h3>
-              <p>
-                Start your first scan to populate your
-                security history.
-              </p>
-
-              <button
-                className="dash-primary"
-                onClick={() => navigate("/scanner")}
-              >
-                Start First Scan
-              </button>
-            </div>
-          ) : (
-            <div className="scan-table">
-
-              <div className="scan-table-head">
-                <span>SCAN</span>
-                <span>FILE / PROJECT</span>
-                <span>STATUS</span>
-                <span>ISSUES</span>
-                <span>SCORE</span>
-                <span>RISK</span>
-                <span></span>
-              </div>
-
-              {history.slice(0, 7).map((scan, index) => {
-                const vulnerabilities = Number(
-                  scan.vulnerabilities_found || 0
-                );
-
-                const scanScore = Number(
-                  scan.security_score ??
-                    Math.max(
-                      0,
-                      100 - vulnerabilities * 5
-                    )
-                );
-
-                const scanRisk =
-                  scan.risk_level ||
-                  (vulnerabilities > 10
-                    ? "HIGH"
-                    : vulnerabilities > 5
-                    ? "MEDIUM"
-                    : "LOW");
-
-                return (
-                  <div
-                    className="scan-table-row"
-                    key={
-                      scan.scan_id || index
-                    }
-                    onClick={() =>
-                      navigate(
-                        `/scans/${scan.scan_id}`
-                      )
-                    }
-                  >
-                    <span className="scan-id">
-                      #{scan.scan_number ?? scan.scan_number ?? scan.scan_id}
-                    </span>
-
-                    <span className="scan-file">
-                      {scan.file_name ||
-                        scan.filename ||
-                        `scan_${scan.scan_id}`}
-                    </span>
-
-                    <span>
-                      <span className="scan-status">
-                        <i />
-                        {scan.status ||
-                          "Completed"}
-                      </span>
-                    </span>
-
-                    <span className="issue-count">
-                      {vulnerabilities}
-                    </span>
-
-                    <span
-                      className={`scan-score ${
-                        scanScore < 40
-                          ? "bad"
-                          : scanScore < 70
-                          ? "medium"
-                          : "good"
-                      }`}
-                    >
-                      {scanScore}/100
-                    </span>
-
-                    <span
-                      className={`table-risk ${getRiskClass(
-                        scanRisk
-                      )}`}
-                    >
-                      {scanRisk}
-                    </span>
-
-                    <span className="row-arrow">
-                      →
-                    </span>
-                  </div>
-                );
-              })}
-
-            </div>
-          )}
 
         </section>
 

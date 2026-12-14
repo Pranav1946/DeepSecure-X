@@ -2,12 +2,17 @@
 .env
 .env.*
 !.env.example
+!frontend/.env.example
 *.key
 *.pem
 *.cert
+*.p12
+*.pfx
+*.jks
 
 # Python
 .venv/
+.venv_new/
 venv/
 ENV/
 __pycache__/
@@ -16,16 +21,21 @@ __pycache__/
 *.sqlite3
 *.db
 *.db-journal
+*.sqlite
+*.sqlite-journal
 
 # Testing and caches
 .pytest_cache/
 .coverage
 htmlcov/
+.tox/
+.mypy_cache/
 
 # Node and Frontend build
 node_modules/
 dist/
 dist-ssr/
+.vite/
 *.local
 
 # IDE & Editor
@@ -38,7 +48,10 @@ dist-ssr/
 # Backups & Temporary
 *.backup
 *.backup.*
+*.backup
+*.zip
+*-qa*.png
+soc-login.png
 *.bak
 *.tmp
 .claude/
-

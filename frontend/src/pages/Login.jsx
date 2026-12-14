@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import api from "../services/api";
+import { GoogleLogin } from "@react-oauth/google";
+import api, { storeAccessToken } from "../services/api";
 
 function Login() {
   const navigate = useNavigate();
@@ -32,23 +33,34 @@ function Login() {
 
       const token = response.data.access_token;
 
-      if (rememberMe) {
-        localStorage.setItem("access_token", token);
-        localStorage.setItem("remember_me", "true");
-        sessionStorage.removeItem("access_token");
-      } else {
-        sessionStorage.setItem("access_token", token);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("remember_me");
-      }
+      storeAccessToken(token, rememberMe);
 
       navigate("/dashboard");
     } catch (err) {
-      console.error("Login error:", err);
-
       setError(
         err.response?.data?.detail ||
           "Invalid username or password."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async (credentialResponse) => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await api.post("/auth/google", {
+        id_token: credentialResponse.credential,
+      });
+
+      storeAccessToken(response.data.access_token, rememberMe);
+      navigate("/dashboard");
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+          "Google sign-in failed. Please try again."
       );
     } finally {
       setLoading(false);
@@ -229,6 +241,24 @@ function Login() {
                 </>
               )}
             </button>
+
+            <div className="login-divider" aria-hidden="true">
+              <span>OR</span>
+            </div>
+
+            <div className="google-login">
+              <GoogleLogin
+                onSuccess={handleGoogleLogin}
+                onError={() => setError("Google sign-in failed. Please try again.")}
+                useOneTap={false}
+                width="350"
+                theme="filled_blue"
+                shape="rectangular"
+                size="large"
+                text="continue_with"
+                logo_alignment="left"
+              />
+            </div>
 
           </form>
 

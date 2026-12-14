@@ -1,0 +1,130 @@
+.scan-history-page {
+  min-height: 100vh;
+  padding: 32px;
+  color: var(--text-primary);
+}
+
+.history-header,
+.history-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.history-header {
+  margin-bottom: 28px;
+}
+
+.history-header h1 {
+  margin: 8px 0 0;
+  color: var(--text-primary);
+  font-size: clamp(28px, 3vw, 38px);
+  letter-spacing: 0;
+}
+
+.history-header p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.history-panel {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.history-panel-header {
+  align-items: center;
+  padding: 22px 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.history-panel-header h2 {
+  margin: 5px 0 0;
+  color: var(--text-primary);
+  font-size: 18px;
+}
+
+.history-count {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.history-table {
+  max-height: calc(100vh - 230px);
+  overflow: auto;
+}
+
+.history-row {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.history-row:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.history-row:hover {
+  background: rgba(24, 217, 255, 0.055);
+}
+
+.history-row:last-child {
+  border-bottom: 0;
+}
+
+.history-state {
+  display: flex;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 30px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.history-state strong {
+  color: var(--text-primary);
+}
+
+.history-state-error {
+  gap: 14px;
+  color: var(--danger);
+}
+
+.history-state-error span {
+  color: var(--text-secondary);
+}
+
+@media (max-width: 700px) {
+  .scan-history-page {
+    padding: 22px 16px;
+  }
+
+  .history-header {
+    flex-direction: column;
+  }
+
+  .history-header .btn {
+    width: 100%;
+  }
+
+  .history-panel-header {
+    padding: 18px;
+  }
+}

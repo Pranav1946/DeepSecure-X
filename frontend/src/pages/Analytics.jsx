@@ -166,43 +166,6 @@ function Analytics() {
         )}
       </section>
 
-      <section className="section analytics-section">
-        <div className="section-header">
-          <div>
-            <h2>Recent Scan Activity</h2>
-            <p>Latest scans across your codebase.</p>
-          </div>
-        </div>
-
-        {!analytics?.scan_activity?.length ? (
-          <div className="empty-state">No recent scan activity.</div>
-        ) : (
-          <div className="table-card">
-            <div className="data-table">
-              <div className="table-head cols-activity">
-                <span>Scan ID</span>
-                <span>Language</span>
-                <span>Risk</span>
-                <span>Issues</span>
-              </div>
-
-              {analytics.scan_activity.map((scan) => (
-                <div className="table-row cols-activity" key={scan.scan_id}>
-                  <span className="cell-id">#{scan.scan_number ?? scan.scan_id}</span>
-                  <span className="cell-primary">{scan.language}</span>
-                  <span>
-                    <span className={`risk-badge ${(scan.risk_level || "").toLowerCase()}`}>
-                      {scan.risk_level}
-                    </span>
-                  </span>
-                  <span>{scan.vulnerabilities}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
     </div>
   );
 }

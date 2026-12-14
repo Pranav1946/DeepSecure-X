@@ -24,6 +24,9 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
 )
+BCRYPT_ROUNDS = int(os.getenv("BCRYPT_ROUNDS", "12"))
+if not 12 <= BCRYPT_ROUNDS <= 31:
+    raise RuntimeError("BCRYPT_ROUNDS must be between 12 and 31")
 
 security = HTTPBearer(auto_error=True)
 
@@ -33,7 +36,7 @@ def hash_password(password: str) -> str:
 
     hashed = bcrypt.hashpw(
         password_bytes,
-        bcrypt.gensalt()
+        bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
     )
 
     return hashed.decode("utf-8")
@@ -43,10 +46,31 @@ def verify_password(
     plain_password: str,
     hashed_password: str
 ) -> bool:
-    return bcrypt.checkpw(
-        plain_password.encode("utf-8"),
-        hashed_password.encode("utf-8")
-    )
+    if not isinstance(hashed_password, str) or not hashed_password.startswith(
+        ("$2a$", "$2b$", "$2y$")
+    ):
+        return False
+
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            hashed_password.encode("utf-8")
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """Return whether a valid bcrypt hash uses an outdated cost factor."""
+    try:
+        parts = hashed_password.split("$")
+        return (
+            len(parts) == 4
+            and parts[1] in {"2a", "2b", "2y"}
+            and int(parts[2]) < BCRYPT_ROUNDS
+        )
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 def create_access_token(data: dict) -> str:
@@ -133,4 +157,4 @@ def decode_password_reset_token(token: str) -> dict:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired password reset token"
-        )
+        )

@@ -29,16 +29,37 @@ class AIServiceError(Exception):
 
 class AIAnalysisService:
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
-        self.model = model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        self.timeout = float(os.getenv("OPENAI_TIMEOUT_SECONDS", "25.0"))
+        self.api_key = (
+            api_key
+            or os.getenv("OPENAI_API_KEY")
+            or os.getenv("EXPLABS_API_KEY")
+        )
+        self.model = (
+            model
+            or os.getenv("OPENAI_MODEL")
+            or os.getenv("EXPLABS_MODEL", "gpt-4o-mini")
+        )
+        base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("EXPLABS_BASE_URL")
+        self.base_url = base_url.rstrip("/") if base_url else None
+        self.timeout = float(
+            os.getenv(
+                "EXPLABS_TIMEOUT_SECONDS",
+                os.getenv("OPENAI_TIMEOUT_SECONDS", "25.0"),
+            )
+        )
 
     def _get_client(self) -> AsyncOpenAI:
         if not self.api_key or self.api_key.strip() in ("", "your_api_key_here", "your-openai-api-key"):
             raise AIConfigurationError(
-                "OpenAI API key is not configured. Please set the OPENAI_API_KEY environment variable."
+                "AI API key is not configured. Please set OPENAI_API_KEY in the environment."
             )
-        return AsyncOpenAI(api_key=self.api_key.strip(), timeout=self.timeout)
+        client_kwargs = {
+            "api_key": self.api_key.strip(),
+            "timeout": self.timeout,
+        }
+        if self.base_url:
+            client_kwargs["base_url"] = self.base_url
+        return AsyncOpenAI(**client_kwargs)
 
     async def analyze(self, scan_result: dict[str, Any]) -> dict[str, Any]:
         client = self._get_client()
@@ -89,14 +110,13 @@ Security scan details to analyze:
                         "content": prompt,
                     },
                 ],
-                response_format={"type": "json_object"},
-                temperature=0.2,
+                temperature=1,
             )
 
             choice = response.choices[0]
             content = choice.message.content
             if not content:
-                raise AIServiceError("OpenAI returned an empty response.")
+                raise AIServiceError("AI provider returned an empty response.")
 
             analysis = json.loads(content)
             if not isinstance(analysis, dict):
@@ -113,20 +133,20 @@ Security scan details to analyze:
         except AIConfigurationError:
             raise
         except APITimeoutError as exc:
-            logger.error(f"OpenAI request timed out after {self.timeout}s: {exc}")
+            logger.error(f"AI request timed out after {self.timeout}s: {exc}")
             raise AIServiceError("AI analysis request timed out. Please try again.") from exc
         except RateLimitError as exc:
-            logger.error(f"OpenAI rate limit exceeded: {exc}")
+            logger.error(f"AI rate limit exceeded: {exc}")
             raise AIServiceError("AI service rate limit reached. Please try again shortly.") from exc
         except APIConnectionError as exc:
-            logger.error(f"Failed to connect to OpenAI API: {exc}")
+            logger.error(f"Failed to connect to AI provider: {exc}")
             raise AIServiceError("Could not connect to AI service. Please verify network connectivity.") from exc
         except APIError as exc:
-            logger.error(f"OpenAI API error occurred: {exc}")
+            logger.error(f"AI provider error occurred: {exc}")
             raise AIServiceError("AI service returned an error. Please try again.") from exc
         except json.JSONDecodeError as exc:
-            logger.error(f"Failed to parse JSON response from OpenAI: {exc}")
+            logger.error(f"Failed to parse JSON response from AI provider: {exc}")
             raise AIServiceError("AI service returned invalid JSON.") from exc
         except Exception as exc:
             logger.error(f"Unexpected error during AI analysis: {exc}", exc_info=True)
-            raise AIServiceError(f"AI analysis failed: {str(exc)}") from exc
+            raise AIServiceError(f"AI analysis failed: {str(exc)}") from exc
