@@ -14,6 +14,8 @@ from app.api.scanner import router as scanner_router
 from app.core.database import engine, init_db
 from app.models.user import User  # noqa: F401
 from app.models.scan import Scan  # noqa: F401
+from app.models.password_reset_token import PasswordResetToken  # noqa: F401
+from app.services.password_reset_email import validate_email_configuration
 
 load_dotenv()
 
@@ -50,6 +52,8 @@ def parse_cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.getenv("ENVIRONMENT", "development").lower() == "production":
+        validate_email_configuration()
     logger.info("Initializing DeepSecure-X database...")
     await init_db()
     logger.info("DeepSecure-X database initialization complete.")

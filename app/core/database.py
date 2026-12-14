@@ -58,6 +58,7 @@ async def init_db():
     from app.models.scan import Scan  # noqa: F401
     from app.models.vulnerability import Vulnerability  # noqa: F401
     from app.models.login_security import LoginSecurityState  # noqa: F401
+    from app.models.password_reset_token import PasswordResetToken  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

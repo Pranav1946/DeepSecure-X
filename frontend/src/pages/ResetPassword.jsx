@@ -1,23 +1,34 @@
-import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
 function ResetPassword() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
-  const [token, setToken] = useState(searchParams.get("token") || "");
+  const [token] = useState(
+    () => new URLSearchParams(window.location.hash.slice(1)).get("token") || ""
+  );
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  useEffect(() => {
+    if (window.location.hash) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`
+      );
+    }
+  }, []);
+
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!token.trim()) {
-      setError("Reset token is required.");
+    if (!token) {
+      setError("This reset link is invalid or has expired. Request a new one.");
       return;
     }
 
@@ -100,26 +111,10 @@ function ResetPassword() {
         <div className="login-card">
           <div className="login-heading">
             <h2>Set New Password</h2>
-            <p>Create a new secure password</p>
+            <p>Create a new secure password using the link from your email</p>
           </div>
 
           <form className="login-form" onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label htmlFor="token">Reset Token</label>
-
-              <div className="input-wrapper">
-                <span className="input-icon">🔑</span>
-
-                <input
-                  id="token"
-                  type="text"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder="Paste your reset token"
-                />
-              </div>
-            </div>
-
             <div className="form-group">
               <label htmlFor="newPassword">New Password</label>
 

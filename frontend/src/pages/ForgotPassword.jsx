@@ -9,7 +9,6 @@ function ForgotPassword() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [resetToken, setResetToken] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -23,18 +22,14 @@ function ForgotPassword() {
       setLoading(true);
       setError("");
       setSuccess("");
-      setResetToken("");
 
-      const response = await api.post("/auth/forgot-password", {
+      await api.post("/auth/forgot-password", {
         email,
       });
 
-      const message = response.data?.message || "Password reset request sent.";
-      setSuccess(message);
-
-      if (response.data?.reset_token) {
-        setResetToken(response.data.reset_token);
-      }
+      setSuccess(
+        "If the email address is associated with an account, password reset instructions will be sent."
+      );
     } catch (err) {
       setError(
         err.response?.data?.detail ||
@@ -43,14 +38,6 @@ function ForgotPassword() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleResetPassword = () => {
-    if (!resetToken) {
-      return;
-    }
-
-    navigate(`/reset-password?token=${encodeURIComponent(resetToken)}`);
   };
 
   return (
@@ -91,7 +78,7 @@ function ForgotPassword() {
         <div className="login-card">
           <div className="login-heading">
             <h2>Reset Password</h2>
-            <p>Enter your email to receive a reset token</p>
+            <p>Enter your email to receive password reset instructions</p>
           </div>
 
           <form className="login-form" onSubmit={handleSubmit}>
@@ -115,29 +102,6 @@ function ForgotPassword() {
             {error && <div className="login-error">⚠ {error}</div>}
             {success && <div className="login-success">✓ {success}</div>}
 
-            {resetToken && (
-              <div className="reset-token-section">
-                <div className="reset-token-title">
-                  <span className="token-status-dot"></span>
-                  Password Reset Token
-                </div>
-                <p className="reset-token-hint">
-                  Your reset token is ready. Scroll inside the box to view the full token.
-                </p>
-                <div className="reset-token-box">
-                  <code>{resetToken}</code>
-                </div>
-                <button
-                  type="button"
-                  className="login-submit reset-continue"
-                  onClick={handleResetPassword}
-                >
-                  Continue to Reset Password
-                  <span className="button-arrow">→</span>
-                </button>
-              </div>
-            )}
-
             <button type="submit" className="login-submit" disabled={loading}>
               {loading ? (
                 <>
@@ -146,7 +110,7 @@ function ForgotPassword() {
                 </>
               ) : (
                 <>
-                  Send Reset Link
+                  Send Reset Instructions
                   <span className="button-arrow">→</span>
                 </>
               )}

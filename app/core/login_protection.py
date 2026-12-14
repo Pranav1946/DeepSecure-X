@@ -7,6 +7,7 @@ import os
 
 
 LOGIN_RATE_LIMIT = int(os.getenv("LOGIN_RATE_LIMIT", "10"))
+PASSWORD_RESET_RATE_LIMIT = int(os.getenv("PASSWORD_RESET_RATE_LIMIT", "5"))
 LOGIN_RATE_WINDOW_SECONDS = 60
 MAX_FAILED_LOGIN_ATTEMPTS = int(os.getenv("MAX_FAILED_LOGIN_ATTEMPTS", "5"))
 ACCOUNT_LOCKOUT_MINUTES = int(os.getenv("ACCOUNT_LOCKOUT_MINUTES", "15"))
@@ -21,7 +22,10 @@ class RateLimitResult:
 class InMemoryLoginRateLimiter:
     """Process-local limiter; replace the store with Redis for multi-instance use."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_attempts: int = LOGIN_RATE_LIMIT) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        self.max_attempts = max_attempts
         self._attempts: dict[str, deque[float]] = defaultdict(deque)
         self._lock = asyncio.Lock()
 
@@ -33,7 +37,7 @@ class InMemoryLoginRateLimiter:
             while attempts and attempts[0] <= cutoff:
                 attempts.popleft()
 
-            if len(attempts) >= LOGIN_RATE_LIMIT:
+            if len(attempts) >= self.max_attempts:
                 retry_after = max(1, int(attempts[0] + LOGIN_RATE_WINDOW_SECONDS - now + 0.999))
                 return RateLimitResult(False, retry_after)
 
@@ -45,6 +49,7 @@ class InMemoryLoginRateLimiter:
 
 
 login_rate_limiter = InMemoryLoginRateLimiter()
+password_reset_rate_limiter = InMemoryLoginRateLimiter(PASSWORD_RESET_RATE_LIMIT)
 
 
 def utc_now() -> datetime:

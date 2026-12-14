@@ -1,5 +1,7 @@
 import os
 import bcrypt
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
@@ -122,39 +124,11 @@ def decode_access_token(token: str) -> dict:
         )
 
 
-def create_password_reset_token(user_id: int) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=15
-    )
-    payload = {
-        "sub": str(user_id),
-        "type": "password_reset",
-        "exp": expire
-    }
-    return jwt.encode(
-        payload,
-        SECRET_KEY,
-        algorithm=ALGORITHM
-    )
+def create_password_reset_token() -> str:
+    """Create an opaque reset token containing 256 bits of random entropy."""
+    return secrets.token_urlsafe(32)
 
 
-def decode_password_reset_token(token: str) -> dict:
-    try:
-        payload = jwt.decode(
-            token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM]
-        )
-        if payload.get("type") != "password_reset":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid password reset token"
-            )
-        return payload
-    except HTTPException:
-        raise
-    except (JWTError, Exception):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired password reset token"
-        )
+def hash_password_reset_token(token: str) -> str:
+    """Return the SHA-256 digest used to persist and look up a reset token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()

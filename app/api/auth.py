@@ -1,12 +1,14 @@
+import logging
 import os
 import secrets
 import string
 import asyncio
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -16,7 +18,7 @@ from app.core.security import (
     password_needs_rehash,
     verify_password,
     create_password_reset_token,
-    decode_password_reset_token,
+    hash_password_reset_token,
 )
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -28,7 +30,16 @@ from app.core.login_protection import (
     failure_delay,
     lockout_deadline,
     login_rate_limiter,
+    password_reset_rate_limiter,
     utc_now,
+)
+from app.models.password_reset_token import PasswordResetToken
+from app.services.password_reset_email import (
+    EmailConfigurationError,
+    EmailDeliveryError,
+    build_password_reset_link,
+    send_password_reset_email,
+    validate_email_configuration,
 )
 from app.schemas.user import (
     UserCreate,
@@ -42,6 +53,11 @@ router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
+logger = logging.getLogger("deepsecure.auth")
+PASSWORD_RESET_TOKEN_TTL_MINUTES = 15
+GENERIC_PASSWORD_RESET_RESPONSE = {
+    "message": "If the email address is associated with an account, password reset instructions will be sent."
+}
 
 
 def _create_username(email: str, existing_usernames: set[str]) -> str:
@@ -308,8 +324,31 @@ async def get_me(
 @router.post("/forgot-password")
 async def forgot_password(
     request: ForgotPasswordRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db)
 ):
+    rate_limit = await password_reset_rate_limiter.check(
+        http_request.client.host if http_request.client else "unknown"
+    )
+    if not rate_limit.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many password reset requests. Please try again later.",
+            headers={"Retry-After": str(rate_limit.retry_after)},
+        )
+
+    try:
+        validate_email_configuration()
+    except EmailConfigurationError as exc:
+        missing = ", ".join(exc.missing_variables)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Password reset email delivery needs configuration. "
+                f"Configure: {missing}."
+            ),
+        ) from exc
+
     normalized_email = request.email.lower()
 
     result = await db.execute(
@@ -319,17 +358,41 @@ async def forgot_password(
     )
     user = result.scalar_one_or_none()
 
-    if not user:
-        return {
-            "message": "If the email is registered, a password reset link has been generated."
-        }
+    if not user or not user.is_active:
+        return GENERIC_PASSWORD_RESET_RESPONSE
 
-    reset_token = create_password_reset_token(user.id)
+    reset_token = create_password_reset_token()
+    now = utc_now()
+    reset_token_record = PasswordResetToken(
+        user_id=user.id,
+        token_hash=hash_password_reset_token(reset_token),
+        expires_at=now + timedelta(minutes=PASSWORD_RESET_TOKEN_TTL_MINUTES),
+    )
 
-    return {
-        "message": "Password reset token generated successfully",
-        "reset_token": reset_token
-    }
+    await db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    db.add(reset_token_record)
+    await db.commit()
+
+    try:
+        reset_link = build_password_reset_link(reset_token)
+        await send_password_reset_email(user.email, reset_link)
+    except EmailDeliveryError:
+        reset_token_record.used_at = utc_now()
+        await db.commit()
+        logger.warning(
+            "Password reset email delivery failed; check SMTP configuration and connectivity."
+        )
+    finally:
+        reset_token = None
+
+    return GENERIC_PASSWORD_RESET_RESPONSE
 
 
 @router.post("/reset-password")
@@ -337,37 +400,45 @@ async def reset_password(
     request: ResetPasswordRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    payload = decode_password_reset_token(request.token)
-    user_id = payload.get("sub")
-
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid reset token"
-        )
-
-    try:
-        user_id_int = int(user_id)
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid reset token"
-        )
-
-    result = await db.execute(
-        select(User).where(
-            User.id == user_id_int
-        )
+    token_hash = hash_password_reset_token(request.token)
+    token_result = await db.execute(
+        select(PasswordResetToken)
+        .where(PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
     )
-    user = result.scalar_one_or_none()
-
-    if not user:
+    reset_record = token_result.scalar_one_or_none()
+    now = utc_now()
+    if (
+        reset_record is None
+        or reset_record.used_at is not None
+        or as_utc(reset_record.expires_at) <= now
+    ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token.",
+        )
+
+    user_result = await db.execute(
+        select(User).where(User.id == reset_record.user_id)
+    )
+    user = user_result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token.",
         )
 
     user.password_hash = hash_password(request.new_password)
+    reset_record.used_at = now
+    await db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.id != reset_record.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
     await db.commit()
 
     return {

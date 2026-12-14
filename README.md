@@ -28,7 +28,15 @@ Use `render.yaml` or create a Python web service from the repository root.
 
 Set `ENVIRONMENT=production`, `DATABASE_URL` to the Neon PostgreSQL `postgresql://...` or
 `postgresql+asyncpg://...` URL, `SECRET_KEY`, `CORS_ORIGINS`, `GOOGLE_CLIENT_ID`,
-and `OPENAI_API_KEY` in the Render dashboard or blueprint.
+`OPENAI_API_KEY`, and the SMTP settings (`SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `FRONTEND_URL`) in the
+Render dashboard or blueprint. Production requires an HTTPS `FRONTEND_URL`;
+SMTP on port 587 uses STARTTLS, while port 465 uses implicit TLS. The application
+will not start in production unless all password-reset email settings are valid.
+
+The password-reset token table is created additively by SQLAlchemy during
+application initialization. Existing users, scans, and vulnerabilities are not
+dropped or rewritten.
 
 ### Vercel frontend
 

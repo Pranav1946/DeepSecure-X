@@ -1,6 +1,9 @@
 import json
+import os
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -11,12 +14,24 @@ from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.core.database import Base, get_db
-from app.core.security import create_password_reset_token, verify_password
-from app.core.login_protection import login_rate_limiter
+from app.core.security import (
+    create_password_reset_token,
+    hash_password_reset_token,
+    verify_password,
+)
+from app.core.login_protection import (
+    login_rate_limiter,
+    password_reset_rate_limiter,
+)
 from app.models.login_security import LoginSecurityState
+from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
+from app.services.password_reset_email import EmailDeliveryError
 
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_deepsecure.db"
+TEST_DATABASE_URL = os.getenv(
+    "TEST_DATABASE_URL",
+    "sqlite+aiosqlite:///./test_deepsecure.db",
+)
 
 test_engine = create_async_engine(
     TEST_DATABASE_URL,
@@ -33,6 +48,46 @@ TestSessionLocal = sessionmaker(
 async def override_get_db():
     async with TestSessionLocal() as session:
         yield session
+
+
+async def register_test_user(client, password="OriginalPassword123!"):
+    username = f"reset_{uuid.uuid4().hex[:10]}"
+    email = f"{username}@example.com"
+    response = await client.post(
+        "/auth/register",
+        json={"username": username, "email": email, "password": password},
+    )
+    assert response.status_code == 201
+    return username, email
+
+
+async def issue_reset_token(client, email):
+    sender = AsyncMock(return_value=None)
+    with patch("app.api.auth.send_password_reset_email", sender):
+        response = await client.post(
+            "/auth/forgot-password",
+            json={"email": email},
+        )
+    token = None
+    if sender.await_count:
+        link = sender.await_args.args[1]
+        token = parse_qs(urlsplit(link).fragment)["token"][0]
+    return response, token, sender
+
+
+@pytest.fixture(autouse=True)
+def password_reset_email_setup(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USERNAME", "test-user")
+    monkeypatch.setenv("SMTP_PASSWORD", "test-password")
+    monkeypatch.setenv("SMTP_FROM_EMAIL", "security@example.test")
+    monkeypatch.setenv("FRONTEND_URL", "http://localhost:5173")
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setattr(
+        "app.api.auth.send_password_reset_email",
+        AsyncMock(return_value=None),
+    )
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -54,6 +109,7 @@ async def setup_database():
 @pytest.fixture
 async def client():
     login_rate_limiter.clear()
+    password_reset_rate_limiter.clear()
     transport = ASGITransport(app=app)
     async with AsyncClient(
         transport=transport,
@@ -150,9 +206,13 @@ async def test_passwords_are_hashed_and_redacted(client, caplog):
     assert old_password not in login_response.text
     assert stored_hash not in login_response.text
 
-    reset_token = (
-        await client.post("/auth/forgot-password", json={"email": email})
-    ).json()["reset_token"]
+    email_sender = AsyncMock(return_value=None)
+    with patch("app.api.auth.send_password_reset_email", email_sender):
+        reset_response = await client.post(
+            "/auth/forgot-password",
+            json={"email": email},
+        )
+    reset_token = parse_qs(urlsplit(email_sender.await_args.args[1]).fragment)["token"][0]
     reset_response = await client.post(
         "/auth/reset-password",
         json={"token": reset_token, "new_password": new_password},
@@ -293,13 +353,13 @@ async def test_login_ip_rate_limit(client):
 @pytest.mark.anyio
 async def test_token_security(client):
     # Test that reset token cannot be used to authenticate as access token
-    reset_token = create_password_reset_token(user_id=999)
+    reset_token = create_password_reset_token()
     resp = await client.get(
         "/auth/me",
         headers={"Authorization": f"Bearer {reset_token}"}
     )
     assert resp.status_code == 401
-    assert "Invalid token type" in resp.json()["detail"]
+    assert resp.json()["detail"] == "Invalid or expired token"
 
     # Test invalid token string
     invalid_resp = await client.get(
@@ -322,14 +382,14 @@ async def test_password_reset_flow(client):
     )
     assert reg_resp.status_code == 201
 
-    # Forgot password
-    forgot_resp = await client.post(
-        "/auth/forgot-password",
-        json={"email": email}
-    )
+    email_sender = AsyncMock(return_value=None)
+    with patch("app.api.auth.send_password_reset_email", email_sender):
+        forgot_resp = await client.post(
+            "/auth/forgot-password",
+            json={"email": email}
+        )
     assert forgot_resp.status_code == 200
-    reset_token = forgot_resp.json().get("reset_token")
-    assert reset_token is not None
+    reset_token = parse_qs(urlsplit(email_sender.await_args.args[1]).fragment)["token"][0]
 
     # Reset password
     reset_resp = await client.post(
@@ -351,6 +411,200 @@ async def test_password_reset_flow(client):
         json={"username": username, "password": new_pw}
     )
     assert success_login.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_forgot_password_is_generic_and_only_persists_token_hash(client):
+    _, email = await register_test_user(client)
+
+    existing_response, token, sender = await issue_reset_token(client, email)
+    missing_sender = AsyncMock(return_value=None)
+    with patch("app.api.auth.send_password_reset_email", missing_sender):
+        missing_response = await client.post(
+            "/auth/forgot-password",
+            json={"email": f"missing_{uuid.uuid4().hex}@example.com"},
+        )
+
+    assert existing_response.status_code == missing_response.status_code == 200
+    assert existing_response.json() == missing_response.json()
+    assert "reset_token" not in existing_response.json()
+    assert token not in existing_response.text
+    assert len(token) >= 43
+    assert sender.await_count == 1
+    assert missing_sender.await_count == 0
+    assert token is not None
+
+    async with TestSessionLocal() as session:
+        reset_record = (
+            await session.execute(
+                select(PasswordResetToken).where(
+                    PasswordResetToken.token_hash
+                    == hash_password_reset_token(token)
+                )
+            )
+        ).scalar_one()
+        assert reset_record.token_hash != token
+        assert len(reset_record.token_hash) == 64
+        assert reset_record.used_at is None
+        assert timedelta(minutes=14) < reset_record.expires_at.replace(
+            tzinfo=timezone.utc
+        ) - datetime.now(timezone.utc) <= timedelta(minutes=15)
+
+
+@pytest.mark.anyio
+async def test_password_reset_rejects_invalid_expired_and_used_tokens(client):
+    _, email = await register_test_user(client)
+    _, valid_token, _ = await issue_reset_token(client, email)
+    expired_token = create_password_reset_token()
+    used_token = create_password_reset_token()
+    now = datetime.now(timezone.utc)
+
+    async with TestSessionLocal() as session:
+        user = (
+            await session.execute(select(User).where(User.email == email))
+        ).scalar_one()
+        session.add_all(
+            [
+                PasswordResetToken(
+                    user_id=user.id,
+                    token_hash=hash_password_reset_token(expired_token),
+                    expires_at=now - timedelta(minutes=1),
+                ),
+                PasswordResetToken(
+                    user_id=user.id,
+                    token_hash=hash_password_reset_token(used_token),
+                    expires_at=now + timedelta(minutes=15),
+                    used_at=now,
+                ),
+            ]
+        )
+        await session.commit()
+
+    for rejected_token in (
+        "not-a-valid-token",
+        expired_token,
+        used_token,
+    ):
+        response = await client.post(
+            "/auth/reset-password",
+            json={
+                "token": rejected_token,
+                "new_password": "NewPassword456!",
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Invalid or expired reset token."
+
+    weak_password_response = await client.post(
+        "/auth/reset-password",
+        json={"token": valid_token, "new_password": "short"},
+    )
+    assert weak_password_response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_new_reset_request_invalidates_previous_token(client):
+    _, email = await register_test_user(client)
+    _, first_token, _ = await issue_reset_token(client, email)
+    _, second_token, _ = await issue_reset_token(client, email)
+
+    first_response = await client.post(
+        "/auth/reset-password",
+        json={"token": first_token, "new_password": "FirstPassword456!"},
+    )
+    assert first_response.status_code == 400
+
+    second_response = await client.post(
+        "/auth/reset-password",
+        json={"token": second_token, "new_password": "SecondPassword456!"},
+    )
+    assert second_response.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_password_reset_rate_limit(client):
+    for _ in range(5):
+        response = await client.post(
+            "/auth/forgot-password",
+            json={"email": f"unknown_{uuid.uuid4().hex}@example.com"},
+        )
+        assert response.status_code == 200
+
+    limited_response = await client.post(
+        "/auth/forgot-password",
+        json={"email": f"unknown_{uuid.uuid4().hex}@example.com"},
+    )
+    assert limited_response.status_code == 429
+    assert "Retry-After" in limited_response.headers
+
+
+@pytest.mark.anyio
+async def test_email_delivery_failure_does_not_expose_token_or_log_it(client, caplog):
+    _, email = await register_test_user(client)
+    sent_link = None
+
+    async def fail_delivery(recipient, reset_link):
+        nonlocal sent_link
+        sent_link = reset_link
+        raise EmailDeliveryError("provider error containing no credentials")
+
+    with patch("app.api.auth.send_password_reset_email", fail_delivery):
+        response = await client.post(
+            "/auth/forgot-password",
+            json={"email": email},
+        )
+
+    token = parse_qs(urlsplit(sent_link).fragment)["token"][0]
+    assert response.status_code == 200
+    assert "reset_token" not in response.json()
+    assert token not in response.text
+    assert token not in caplog.text
+    assert "Password reset email delivery failed" in caplog.text
+
+    async with TestSessionLocal() as session:
+        reset_record = (
+            await session.execute(
+                select(PasswordResetToken).where(
+                    PasswordResetToken.token_hash
+                    == hash_password_reset_token(token)
+                )
+            )
+        ).scalar_one()
+        assert reset_record.used_at is not None
+
+
+@pytest.mark.anyio
+async def test_missing_email_configuration_is_reported_without_token(client, monkeypatch):
+    _, email = await register_test_user(client)
+    monkeypatch.delenv("SMTP_PASSWORD")
+
+    existing_response = await client.post(
+        "/auth/forgot-password",
+        json={"email": email},
+    )
+    missing_response = await client.post(
+        "/auth/forgot-password",
+        json={"email": f"missing_{uuid.uuid4().hex}@example.com"},
+    )
+
+    assert existing_response.status_code == missing_response.status_code == 503
+    assert existing_response.json() == missing_response.json()
+    assert "SMTP_PASSWORD" in existing_response.json()["detail"]
+    assert "reset_token" not in existing_response.text
+
+
+@pytest.mark.anyio
+async def test_production_reset_link_requires_https(monkeypatch):
+    from app.services.password_reset_email import (
+        EmailConfigurationError,
+        get_smtp_config,
+    )
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("FRONTEND_URL", "http://frontend.example.test")
+
+    with pytest.raises(EmailConfigurationError, match="FRONTEND_URL"):
+        get_smtp_config()
 
 
 @pytest.mark.anyio
