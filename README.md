@@ -1005,53 +1005,35 @@ DeepSecure-X currently supports static security scanning across \*\*7 languages\
 
 
 
-\## 👨‍💻 Author
 
+## 👨‍💻 Founder & Developer
 
+### Pranav Balaji
 
-\### Pranav Balaji
+**Founder & Developer of DeepSecure-X | Python Developer | AI & Cybersecurity Enthusiast**
 
+Pranav Balaji is the Founder and Developer of DeepSecure-X, an AI-powered multi-language static code security analysis platform.
 
+He conceptualized, designed, and developed DeepSecure-X to help developers identify security vulnerabilities before code execution through static analysis and AI-powered security intelligence.
 
-\*\*AI / Machine Learning Enthusiast | Python Developer | Security \& AI Projects\*\*
+### Core Contributions
+- AI-powered security analysis
+- Multi-language vulnerability detection
+- Backend API development using FastAPI
+- React-based frontend development
+- Database design and integration
+- Authentication and security implementation
+- Cloud deployment and project integration
 
+### Technologies & Domains
+- Artificial Intelligence
+- Machine Learning
+- Cybersecurity
+- Python Development
+- Full-Stack Development
+- Static Code Analysis
+- Secure Software Engineering
 
+**Live Project:** https://deep-secure-x.vercel.app
 
-DeepSecure-X is developed as a practical project combining:
-
-
-
-\* Artificial Intelligence
-
-\* Machine Learning
-
-\* Cybersecurity
-
-\* Static Code Analysis
-
-\* Full-Stack Development
-
-\* Backend API Development
-
-\* Secure Software Engineering
-
-
-
-\---
-
-
-
-\## ⭐ Support
-
-
-
-If you find \*\*DeepSecure-X\*\* useful or interesting, consider giving the repository a ⭐ on GitHub.
-
-
-
-\*\*Repository:\*\*
-
-https://github.com/Pranav1946/DeepSecure-X
-
-
-
+**GitHub Repository:** https://github.com/Pranav1946/DeepSecure-X
