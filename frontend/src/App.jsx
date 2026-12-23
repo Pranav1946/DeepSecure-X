@@ -19,6 +19,7 @@ import Scanner from "./pages/Scanner";
 import Analytics from "./pages/Analytics";
 import ScanHistory from "./pages/ScanHistory";
 import ScanDetails from "./pages/ScanDetails";
+import About from "./About";
 
 // Protected Route wrapper component
 const ProtectedRoute = () => {
@@ -57,6 +58,7 @@ function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/about" element={<About />} />
         </Route>
 
         {/* Protected routes with Layout */}

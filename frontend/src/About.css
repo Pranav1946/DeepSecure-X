@@ -1,0 +1,38 @@
+
+.about-section {
+  padding: 70px 20px;
+  background: #07111f;
+  color: #ffffff;
+  text-align: center;
+}
+
+.about-container {
+  max-width: 900px;
+  margin: auto;
+}
+
+.about-section h1,
+.about-section h2 {
+  font-size: 32px;
+  margin-bottom: 25px;
+}
+
+.about-section h1 span,
+.about-section h2 span {
+  color: #00e676;
+}
+
+.about-section p {
+  color: #c5d0dc;
+  font-size: 16px;
+  line-height: 1.8;
+  margin-bottom: 18px;
+}
+
+.about-founder {
+  margin-top: 35px;
+}
+
+.about-founder h2 {
+  color: #00e676;
+}
